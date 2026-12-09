@@ -13,6 +13,29 @@ AVAILABLE_GEMINI_MODELS: List[str] = [
 BENCHMARK_TICKER = "^NSEI"
 BENCHMARK_NAME = "Nifty 50"
 
+SUPPORTED_LANGUAGES: Dict[str, Dict[str, str]] = {
+    "English": {
+        "code": "en",
+        "native_name": "English",
+        "instruction": "English",
+    },
+    "Hindi (हिन्दी)": {
+        "code": "hi",
+        "native_name": "हिन्दी",
+        "instruction": "Hindi (Devanagari script, simple everyday Indian retail investor language)",
+    },
+    "Malayalam (മലയാളം)": {
+        "code": "ml",
+        "native_name": "മലയാളം",
+        "instruction": "Malayalam (Malayalam script, clear everyday investor language)",
+    },
+    "Tamil (தமிழ்)": {
+        "code": "ta",
+        "native_name": "தமிழ்",
+        "instruction": "Tamil (Tamil script, clear everyday investor language)",
+    },
+}
+
 POPULAR_NSE_STOCKS: Dict[str, str] = {
     "RELIANCE.NS": "Reliance Industries Ltd.",
     "TCS.NS": "Tata Consultancy Services Ltd.",

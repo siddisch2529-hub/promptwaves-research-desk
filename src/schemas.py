@@ -124,6 +124,10 @@ class JudgeVerdict(BaseModel):
         default_factory=list,
         description="2-3 short definitions of key financial terms mentioned (e.g., 'Volatility: ...').",
     )
+    output_language: str = Field(
+        default="English",
+        description="Language used for the verdict headline, deciding factor explanations, and beginner summary.",
+    )
 
 
 class CitationVerificationReport(BaseModel):

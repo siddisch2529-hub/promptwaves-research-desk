@@ -10,6 +10,7 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel
 
+from src.config import SUPPORTED_LANGUAGES
 from src.schemas import (
     AgentRebuttal,
     AgentThesis,
@@ -323,6 +324,7 @@ def run_judge_agent(
     ledger: List[EvidenceItem],
     theses: Dict[str, AgentThesis],
     rebuttals: Optional[List[AgentRebuttal]] = None,
+    output_language: str = "English",
 ) -> JudgeVerdict:
     """Synthesize the 3-agent debate and Evidence Ledger into a calibrated probability forecast."""
     client = _create_client(api_key)
@@ -339,26 +341,40 @@ def run_judge_agent(
         ]
         rebuttal_text = "\n\nROUND 2 CROSS-EXAMINATION REBUTTALS:\n" + "\n".join(lines)
 
+    lang_meta = SUPPORTED_LANGUAGES.get(output_language, SUPPORTED_LANGUAGES["English"])
+    lang_instruction = lang_meta["instruction"]
+    multilingual_rule = (
+        "6. Write `verdict_headline`, `beginner_summary`, `jargon_buster`, `invalidation_trigger`, "
+        "`strongest_bull_point`, `strongest_bear_or_risk_point`, and each `deciding_factors` item's "
+        f"`point_title` and `statement` in {lang_instruction}. "
+        "HOWEVER, keep `stance_label`, `confidence_level`, every `citation_id`, and every `quoted_evidence` "
+        "exact and verbatim from the schema enum / Evidence Ledger so automated citation verification passes."
+        if output_language != "English"
+        else "6. Set `output_language` to 'English'."
+    )
+
     system_instruction = (
         "You are the Chief Investment Judge for an educational Indian retail equity research desk. "
         f"Evaluate {company_name} ({ticker}) over a 4-week horizon vs the Nifty 50 benchmark.\n\n"
         "RULES:\n"
         "1. Weigh Bull, Bear, and Risk arguments objectively against the raw Evidence Ledger.\n"
         "2. Output a calibrated integer probability (5 to 95%) that the stock outperforms Nifty 50 over 4 weeks. "
-        "Format `verdict_headline` like '64% chance to outperform Nifty 50 over 4 weeks'.\n"
+        "Format `verdict_headline` like '64% chance to outperform Nifty 50 over 4 weeks' (localized if non-English).\n"
         "3. Set `stance_label` consistently: >=58% -> 'Outperform Bias', 43%-57% -> 'Neutral / Range-Bound', <=42% -> 'Underperform Bias'.\n"
         "4. Every deciding_factor MUST cite an exact `evidence_id` and `quoted_evidence` from the Evidence Ledger.\n"
-        "5. Write `beginner_summary` in warm, plain everyday English for a first-time Indian investor."
+        "5. Write `beginner_summary` in warm, plain everyday language for a first-time Indian investor.\n"
+        f"{multilingual_rule}"
     )
 
     prompt = (
         f"{ledger_text}\n\n"
         f"3-AGENT DEBATE:\n{debate_text}"
         f"{rebuttal_text}\n\n"
+        f"Requested Output Language: {output_language}\n"
         "Render your final calibrated JudgeVerdict."
     )
 
-    return _generate_structured(
+    verdict = _generate_structured(
         client=client,
         model_name=model_name,
         system_instruction=system_instruction,
@@ -366,3 +382,5 @@ def run_judge_agent(
         schema=JudgeVerdict,
         temperature=0.15,
     )
+    verdict.output_language = output_language
+    return verdict

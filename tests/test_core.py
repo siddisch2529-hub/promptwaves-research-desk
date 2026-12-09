@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.agents import scan_text_heuristics
 from src.citation_verifier import verify_claims
+from src.config import SUPPORTED_LANGUAGES
 from src.market_data import normalize_indian_ticker
 from src.portfolio import build_paper_portfolio_plan
 from src.schemas import EvidenceItem, GroundedClaim, JudgeVerdict
@@ -103,3 +104,16 @@ def test_paper_portfolio_stop_loss_and_caps():
     assert plan.estimated_virtual_shares > 0
     assert plan.stop_loss_price_inr < 1500.0
     assert plan.max_virtual_loss_at_stop_inr > 0
+
+
+def test_multilingual_config_and_verdict_language():
+    assert set(SUPPORTED_LANGUAGES.keys()) == {
+        "English",
+        "Hindi (हिन्दी)",
+        "Malayalam (മലയാളം)",
+        "Tamil (தமிழ்)",
+    }
+    for meta in SUPPORTED_LANGUAGES.values():
+        assert meta["code"] in {"en", "hi", "ml", "ta"}
+        assert meta["instruction"]
+

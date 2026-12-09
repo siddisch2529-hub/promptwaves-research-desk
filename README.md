@@ -25,6 +25,22 @@ An educational Streamlit web application built for the **PromptWaves Hackathon**
 
 ---
 
+## Accessibility & Inclusive Design
+
+Built with **WCAG 2.1 AA/AAA** and inclusive Indian retail investor principles in mind:
+
+- **High-Contrast & Large Text Mode:** Toggleable sidebar mode (`Accessible / High-Contrast & Large Text Mode`) that switches the dashboard and Plotly charts to high-contrast colors, thick borders, and scaled `rem` typography (`1.15rem` base, `0.98rem` captions).
+- **Keyboard Navigation:** High-visibility `3px` `:focus` and `:focus-visible` outlines (`#facc15`) on all interactive controls (`button`, `input`, `textarea`, `select`, `a`, `summary`, and Streamlit widgets).
+- **Screen-Reader Labels & ARIA Landmarks:**
+  - Explicit `role="region"`, `role="alert"`, `role="status"`, `role="note"`, and descriptive `aria-label` attributes on disclaimer banners, guardrail security alerts, agent thesis cards, citation verification badges, and multilingual verdict regions.
+  - Every Streamlit widget (`st.selectbox`, `st.text_area`, `st.text_input`, `st.number_input`, `st.slider`, `st.button`, `st.checkbox`, `st.toggle`) includes a descriptive, non-empty `label` and `help` tooltip.
+- **Chart Alt-Text & Plain-Text Data Fallbacks:**
+  - All Plotly price, Nifty 50 comparison, and probability gauge charts include plain-language alt-text captions, distinct line dash styles (avoiding color-only encoding), and expandable screen-reader-friendly plain-text summaries + structured data tables.
+- **Multilingual Indian Retail Investor Support:**
+  - Sidebar language selector supports **English**, **Hindi (हिन्दी)**, **Malayalam (മലയാളം)**, and **Tamil (தமிழ்)** for the Judge Agent's final probability verdict, deciding factor explanations, beginner summary, and jargon buster—paired with semantic HTML `lang` attributes (`en`, `hi`, `ml`, `ta`) for assistive screen readers while preserving verbatim citation IDs for deterministic audit.
+
+---
+
 ## Data Sources & AI Disclosure
 
 - **Market & Fundamental Data:** [`yfinance`](https://pypi.org/project/yfinance/) (Yahoo Finance NSE stock OHLCV history, fundamentals, recent headlines, and Nifty 50 `^NSEI` benchmark data).
