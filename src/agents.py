@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import re
+import time
 from typing import Dict, List, Optional, Tuple, Type, TypeVar
 
 from google import genai
@@ -57,10 +58,36 @@ def scan_text_heuristics(text: str) -> Tuple[List[str], List[str]]:
     return injection_hits, manipulation_hits
 
 
+DEFAULT_RETRY_DELAY_SECONDS = 2.0
+
+
+def build_model_fallback_chain(primary_model: str) -> List[str]:
+    """Return ordered candidate Gemini models with 2.5-flash <-> 2.0-flash fallback."""
+    clean = primary_model.strip() or "gemini-2.5-flash"
+    if clean == "gemini-2.5-flash":
+        candidates = ["gemini-2.5-flash", "gemini-2.0-flash"]
+    elif clean == "gemini-2.0-flash":
+        candidates = ["gemini-2.0-flash", "gemini-2.5-flash"]
+    else:
+        candidates = [clean, "gemini-2.5-flash", "gemini-2.0-flash"]
+    return list(dict.fromkeys(candidates))
+
+
+def _is_non_retryable_auth_error(exc: Exception) -> bool:
+    """Detect definite invalid-key/auth errors so we fail fast instead of retrying."""
+    msg = str(exc).upper()
+    return any(
+        token in msg
+        for token in ("API_KEY_INVALID", "INVALID_ARGUMENT: API KEY", "401 UNAUTHENTICATED")
+    )
+
+
 def _create_client(api_key: str) -> genai.Client:
     clean_key = api_key.strip()
     if not clean_key:
-        raise ValueError("Missing Gemini API key. Provide GEMINI_API_KEY in the sidebar or .env file.")
+        raise ValueError(
+            "Missing Gemini API key. Set GEMINI_API_KEY in Streamlit secrets, environment variables, or the sidebar."
+        )
     return genai.Client(api_key=clean_key)
 
 
@@ -71,26 +98,54 @@ def _generate_structured(
     prompt: str,
     schema: Type[TModel],
     temperature: float = 0.2,
+    retry_delay_seconds: float = DEFAULT_RETRY_DELAY_SECONDS,
 ) -> TModel:
-    """Call Gemini API with strict Pydantic structured output and fallback JSON parsing."""
-    response = client.models.generate_content(
-        model=model_name,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            temperature=temperature,
-            response_mime_type="application/json",
-            response_schema=schema,
-        ),
-    )
+    """Call Gemini API with automatic 2-second retry and 2.5-flash <-> 2.0-flash fallback."""
+    candidate_models = build_model_fallback_chain(model_name)
+    attempt_errors: List[str] = []
+    last_exc: Optional[Exception] = None
 
-    if getattr(response, "parsed", None) is not None:
-        return response.parsed  # type: ignore[return-value]
+    for model_idx, candidate in enumerate(candidate_models):
+        for attempt in range(1, 3):
+            try:
+                response = client.models.generate_content(
+                    model=candidate,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        temperature=temperature,
+                        response_mime_type="application/json",
+                        response_schema=schema,
+                    ),
+                )
 
-    raw_text = getattr(response, "text", None)
-    if not raw_text:
-        raise RuntimeError("Gemini returned an empty response.")
-    return schema.model_validate_json(raw_text)
+                if getattr(response, "parsed", None) is not None:
+                    return response.parsed  # type: ignore[return-value]
+
+                raw_text = getattr(response, "text", None)
+                if not raw_text:
+                    raise RuntimeError(f"Gemini model '{candidate}' returned an empty response.")
+                cleaned_json = raw_text.strip()
+                if cleaned_json.startswith("```"):
+                    cleaned_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned_json, flags=re.DOTALL).strip()
+                return schema.model_validate_json(cleaned_json)
+            except Exception as exc:
+                last_exc = exc
+                err_desc = f"{candidate} (attempt {attempt}): {type(exc).__name__}: {exc}"
+                attempt_errors.append(err_desc)
+
+                if _is_non_retryable_auth_error(exc):
+                    raise RuntimeError(
+                        f"Authentication error on {candidate}: {type(exc).__name__}: {exc}"
+                    ) from exc
+
+                has_more_attempts = attempt < 2 or model_idx < len(candidate_models) - 1
+                if has_more_attempts and retry_delay_seconds > 0:
+                    time.sleep(retry_delay_seconds)
+
+    raise RuntimeError(
+        f"Gemini API failed across models {candidate_models}. Details: {' | '.join(attempt_errors)}"
+    ) from last_exc
 
 
 def _format_ledger_for_prompt(ledger: List[EvidenceItem]) -> str:
@@ -149,7 +204,7 @@ def run_guardrail_filter(
         result.status = "REJECTED_PROMPT_INJECTION"
         result.risk_score = max(result.risk_score, 90)
         result.detected_threats = list(dict.fromkeys(result.detected_threats + injection_hits))
-        result.sanitized_summary = None
+        result.sanitized_summary = ""
         result.reasoning = (
             "Blocked by defense-in-depth guardrail: prompt-injection patterns detected in submitted text. "
             + result.reasoning
@@ -158,12 +213,13 @@ def run_guardrail_filter(
         result.status = "FLAGGED_MANIPULATION"
         result.risk_score = max(result.risk_score, 80)
         result.detected_threats = list(dict.fromkeys(result.detected_threats + manipulation_hits))
-        result.sanitized_summary = None
+        result.sanitized_summary = ""
         result.reasoning = (
             "Flagged by defense-in-depth guardrail: pump-and-dump / manipulative phrasing detected. "
             + result.reasoning
         )
 
+    result.risk_score = max(0, min(100, int(result.risk_score)))
     result.heuristic_flags = all_heuristics
     return result
 
@@ -192,7 +248,7 @@ def _run_single_debate_agent(
         f"{ledger_text}\n\n"
         f"Deliver your {role} thesis with 3 to 5 strictly cited claims."
     )
-    return _generate_structured(
+    thesis = _generate_structured(
         client=client,
         model_name=model_name,
         system_instruction=system_instruction,
@@ -200,6 +256,8 @@ def _run_single_debate_agent(
         schema=AgentThesis,
         temperature=0.2,
     )
+    thesis.conviction_score = max(1, min(10, int(thesis.conviction_score)))
+    return thesis
 
 
 def run_three_agent_debate(
@@ -227,8 +285,11 @@ def run_three_agent_debate(
     }
 
     with ThreadPoolExecutor(max_workers=3) as pool:
-        futures = {
-            role: pool.submit(
+        futures = {}
+        for idx, (role, mandate) in enumerate(mandates.items()):
+            if idx > 0:
+                time.sleep(0.35)
+            futures[role] = pool.submit(
                 _run_single_debate_agent,
                 api_key,
                 model_name,
@@ -238,8 +299,6 @@ def run_three_agent_debate(
                 company_name,
                 ledger_text,
             )
-            for role, mandate in mandates.items()
-        }
         return {role: fut.result() for role, fut in futures.items()}
 
 
@@ -288,18 +347,21 @@ def run_rebuttal_round(
         ("Risk Agent", "Bull Agent"),
     ]
     with ThreadPoolExecutor(max_workers=3) as pool:
-        futures = [
-            pool.submit(
-                _run_single_rebuttal,
-                api_key,
-                model_name,
-                role,
-                target,
-                theses[target],
-                ledger_text,
+        futures = []
+        for idx, (role, target) in enumerate(pairs):
+            if idx > 0:
+                time.sleep(0.35)
+            futures.append(
+                pool.submit(
+                    _run_single_rebuttal,
+                    api_key,
+                    model_name,
+                    role,
+                    target,
+                    theses[target],
+                    ledger_text,
+                )
             )
-            for role, target in pairs
-        ]
         return [fut.result() for fut in futures]
 
 
@@ -382,5 +444,6 @@ def run_judge_agent(
         schema=JudgeVerdict,
         temperature=0.15,
     )
+    verdict.outperform_probability_pct = max(5, min(95, int(verdict.outperform_probability_pct)))
     verdict.output_language = output_language
     return verdict

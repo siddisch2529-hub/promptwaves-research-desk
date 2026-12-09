@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import os
+import traceback
 from typing import Dict, List, Optional
 
 from dotenv import load_dotenv
@@ -52,13 +53,34 @@ load_dotenv()
 
 
 def _get_default_api_key() -> str:
-    env_key = os.getenv("GEMINI_API_KEY", "").strip()
+    """Load default Gemini API key: st.secrets first, then os.environ."""
+    try:
+        secret_key = st.secrets.get("GEMINI_API_KEY", "")
+        if secret_key and str(secret_key).strip():
+            return str(secret_key).strip()
+    except Exception:
+        pass
+    env_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if env_key:
         return env_key
-    try:
-        return str(st.secrets.get("GEMINI_API_KEY", "")).strip()
-    except Exception:
-        return ""
+    return ""
+
+
+def _resolve_api_key(sidebar_key: str) -> str:
+    """Resolve active Gemini API key from sidebar input, st.secrets, or os.environ."""
+    cleaned_sidebar = (sidebar_key or "").strip()
+    if cleaned_sidebar:
+        return cleaned_sidebar
+    return _get_default_api_key()
+
+
+def _render_exception_details(prefix: str, exc: Exception) -> None:
+    """Display the exact underlying Python exception and traceback in the Streamlit UI."""
+    tb_text = traceback.format_exc()
+    st.error(
+        f"**{prefix}** — `{type(exc).__name__}: {exc}`\n\n"
+        f"```python\n{tb_text.strip()}\n```"
+    )
 
 
 def _inject_custom_css(high_contrast_large: bool) -> None:
@@ -612,7 +634,8 @@ def main() -> None:
             "Gemini API Key",
             value=_get_default_api_key(),
             type="password",
-            help="Loaded automatically from GEMINI_API_KEY in .env or environment if available.",
+            help="Checked in order: Streamlit st.secrets['GEMINI_API_KEY'], os.environ['GEMINI_API_KEY'], "
+            "and any key you type here.",
         )
         model_choice = st.selectbox(
             "Gemini Model",
@@ -745,8 +768,12 @@ def main() -> None:
         )
         return
 
-    if not api_key.strip():
-        st.error("Please enter your **Gemini API Key** in the left sidebar (or set `GEMINI_API_KEY` in `.env`).")
+    active_api_key = _resolve_api_key(api_key)
+    if not active_api_key:
+        st.error(
+            "Please enter your **Gemini API Key** in the left sidebar, or set `GEMINI_API_KEY` in "
+            "Streamlit Secrets (`st.secrets`) or environment variables (`os.environ`)."
+        )
         return
 
     # 1. Fetch Live NSE Market Data via yfinance
@@ -759,7 +786,7 @@ def main() -> None:
             )
         except Exception as exc:
             status_box.update(label="Market data fetch failed", state="error")
-            st.error(f"Could not fetch yfinance data for `{target_ticker}`: {exc}")
+            _render_exception_details(f"Could not fetch yfinance data for `{target_ticker}`", exc)
             return
 
         # 2. Manipulation & Prompt Injection Filter
@@ -771,14 +798,14 @@ def main() -> None:
             st.write("Running Manipulation & Prompt Injection Guardrail Agent...")
             try:
                 guardrail_result = run_guardrail_filter(
-                    api_key=api_key,
+                    api_key=active_api_key,
                     model_name=active_model,
                     ticker=snapshot.ticker,
                     raw_news_text=trimmed_news,
                 )
             except Exception as exc:
                 status_box.update(label="Guardrail Agent error", state="error")
-                st.error(f"Gemini API error during Guardrail inspection: {exc}")
+                _render_exception_details("Gemini API error during Guardrail inspection", exc)
                 return
 
             if guardrail_result.status == "PASS":
@@ -809,7 +836,7 @@ def main() -> None:
         st.write("Running Bull, Bear & Risk Agents in parallel (strict Evidence Ledger citations)...")
         try:
             theses: Dict[str, AgentThesis] = run_three_agent_debate(
-                api_key=api_key,
+                api_key=active_api_key,
                 model_name=active_model,
                 ticker=snapshot.ticker,
                 company_name=snapshot.company_name,
@@ -817,7 +844,7 @@ def main() -> None:
             )
         except Exception as exc:
             status_box.update(label="Debate Agents error", state="error")
-            st.error(f"Gemini API error during 3-Agent Debate: {exc}")
+            _render_exception_details("Debate Agents error during 3-Agent Debate", exc)
             return
 
         rebuttals: Optional[List[AgentRebuttal]] = None
@@ -825,19 +852,21 @@ def main() -> None:
             st.write("Running Round 2 Cross-Examination Rebuttals...")
             try:
                 rebuttals = run_rebuttal_round(
-                    api_key=api_key,
+                    api_key=active_api_key,
                     model_name=active_model,
                     theses=theses,
                     ledger=active_ledger,
                 )
             except Exception as exc:
-                st.warning(f"Round 2 Rebuttals skipped due to API error: {exc}")
+                st.warning(
+                    f"Round 2 Rebuttals skipped due to API error — `{type(exc).__name__}: {exc}`"
+                )
 
         # 4. Judge Agent (Multilingual output supported)
         st.write(f"Synthesizing probability forecast with Chief Judge Agent ({output_language})...")
         try:
             verdict: JudgeVerdict = run_judge_agent(
-                api_key=api_key,
+                api_key=active_api_key,
                 model_name=active_model,
                 ticker=snapshot.ticker,
                 company_name=snapshot.company_name,
@@ -848,7 +877,7 @@ def main() -> None:
             )
         except Exception as exc:
             status_box.update(label="Judge Agent error", state="error")
-            st.error(f"Gemini API error during Judge synthesis: {exc}")
+            _render_exception_details("Gemini API error during Judge synthesis", exc)
             return
 
         status_box.update(label="Multi-Agent Research Complete", state="complete", expanded=False)

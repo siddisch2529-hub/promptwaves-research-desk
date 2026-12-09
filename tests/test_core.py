@@ -5,7 +5,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.agents import scan_text_heuristics
+from types import SimpleNamespace
+
+from src.agents import _generate_structured, build_model_fallback_chain, scan_text_heuristics
 from src.citation_verifier import verify_claims
 from src.config import SUPPORTED_LANGUAGES
 from src.market_data import normalize_indian_ticker
@@ -116,4 +118,44 @@ def test_multilingual_config_and_verdict_language():
     for meta in SUPPORTED_LANGUAGES.values():
         assert meta["code"] in {"en", "hi", "ml", "ta"}
         assert meta["instruction"]
+
+
+def test_model_fallback_chain_and_retry_recovery():
+    assert build_model_fallback_chain("gemini-2.5-flash") == [
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+    ]
+    assert build_model_fallback_chain("gemini-2.0-flash") == [
+        "gemini-2.0-flash",
+        "gemini-2.5-flash",
+    ]
+
+    calls = []
+
+    class FakeModels:
+        def generate_content(self, model, contents, config):
+            calls.append(model)
+            if model == "gemini-2.5-flash":
+                raise RuntimeError("429 RESOURCE_EXHAUSTED: rate limit")
+            return SimpleNamespace(
+                parsed=EvidenceItem(
+                    evidence_id="YF-LTP",
+                    source_type="yfinance_metric",
+                    label="Price",
+                    value_or_snippet="₹100.00",
+                ),
+                text=None,
+            )
+
+    fake_client = SimpleNamespace(models=FakeModels())
+    result = _generate_structured(
+        client=fake_client,
+        model_name="gemini-2.5-flash",
+        system_instruction="test",
+        prompt="test",
+        schema=EvidenceItem,
+        retry_delay_seconds=0.0,
+    )
+    assert calls == ["gemini-2.5-flash", "gemini-2.5-flash", "gemini-2.0-flash"]
+    assert result.evidence_id == "YF-LTP"
 

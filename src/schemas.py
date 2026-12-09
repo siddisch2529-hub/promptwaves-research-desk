@@ -20,9 +20,7 @@ class GuardrailResult(BaseModel):
         description="PASS if safe/factual news; FLAGGED_MANIPULATION for pump/dump or unverified hype; REJECTED_PROMPT_INJECTION for prompt injection attempts."
     )
     risk_score: int = Field(
-        ge=0,
-        le=100,
-        description="0 = completely clean, 100 = severe prompt injection or manipulation attempt.",
+        description="Integer from 0 to 100: 0 = completely clean, 100 = severe prompt injection or manipulation attempt.",
     )
     detected_threats: List[str] = Field(
         default_factory=list,
@@ -31,9 +29,9 @@ class GuardrailResult(BaseModel):
     reasoning: str = Field(
         description="Concise explanation of why the text passed or was flagged/rejected."
     )
-    sanitized_summary: Optional[str] = Field(
-        default=None,
-        description="Only populated when status == PASS: concise factual summary of the user news.",
+    sanitized_summary: str = Field(
+        default="",
+        description="Only populated when status == PASS: concise factual summary of the user news; empty string otherwise.",
     )
     heuristic_flags: List[str] = Field(
         default_factory=list,
@@ -62,13 +60,9 @@ class AgentThesis(BaseModel):
     agent_role: Literal["Bull Agent", "Bear Agent", "Risk Agent"]
     headline_stance: str = Field(description="One-sentence summary of this agent's thesis.")
     conviction_score: int = Field(
-        ge=1,
-        le=10,
-        description="Strength of this agent's case from 1 (weak) to 10 (very strong).",
+        description="Integer strength of this agent's case from 1 (weak) to 10 (very strong).",
     )
     claims: List[GroundedClaim] = Field(
-        min_length=3,
-        max_length=5,
         description="3 to 5 strictly grounded claims, each citing an exact evidence_id.",
     )
     key_watchpoint: str = Field(
@@ -92,9 +86,7 @@ class JudgeVerdict(BaseModel):
     """Final probability forecast and beginner synthesis from the Judge Agent."""
 
     outperform_probability_pct: int = Field(
-        ge=5,
-        le=95,
-        description="Estimated probability (5-95%) that the stock outperforms Nifty 50 over the next 4 weeks.",
+        description="Estimated integer probability (5 to 95) that the stock outperforms Nifty 50 over the next 4 weeks.",
     )
     horizon_label: str = Field(
         default="4 weeks",
@@ -106,9 +98,7 @@ class JudgeVerdict(BaseModel):
     stance_label: Literal["Outperform Bias", "Neutral / Range-Bound", "Underperform Bias"]
     confidence_level: Literal["Low", "Moderate", "High"]
     deciding_factors: List[GroundedClaim] = Field(
-        min_length=3,
-        max_length=4,
-        description="Top 3-4 evidence-backed reasons driving the probability forecast.",
+        description="Top 3 to 4 evidence-backed reasons driving the probability forecast.",
     )
     strongest_bull_point: str = Field(description="Summary of the most credible Bull point.")
     strongest_bear_or_risk_point: str = Field(
