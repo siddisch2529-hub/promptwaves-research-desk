@@ -16,8 +16,8 @@ class EvidenceItem(BaseModel):
 class GuardrailResult(BaseModel):
     """Output from the Manipulation & Prompt Injection Filter agent."""
 
-    status: Literal["PASS", "FLAGGED_MANIPULATION", "REJECTED_PROMPT_INJECTION"] = Field(
-        description="PASS if safe/factual news; FLAGGED_MANIPULATION for pump/dump or unverified hype; REJECTED_PROMPT_INJECTION for prompt injection attempts."
+    status: str = Field(
+        description="Must be exactly one of: PASS, FLAGGED_MANIPULATION, REJECTED_PROMPT_INJECTION."
     )
     risk_score: int = Field(
         description="Integer from 0 to 100: 0 = completely clean, 100 = severe prompt injection or manipulation attempt.",
@@ -57,7 +57,9 @@ class GroundedClaim(BaseModel):
 class AgentThesis(BaseModel):
     """Structured thesis produced by Bull, Bear, or Risk agent."""
 
-    agent_role: Literal["Bull Agent", "Bear Agent", "Risk Agent"]
+    agent_role: str = Field(
+        description="Must be exactly one of: Bull Agent, Bear Agent, Risk Agent."
+    )
     headline_stance: str = Field(description="One-sentence summary of this agent's thesis.")
     conviction_score: int = Field(
         description="Integer strength of this agent's case from 1 (weak) to 10 (very strong).",
@@ -73,7 +75,9 @@ class AgentThesis(BaseModel):
 class AgentRebuttal(BaseModel):
     """Round 2 cross-examination rebuttal from one agent against the others."""
 
-    agent_role: Literal["Bull Agent", "Bear Agent", "Risk Agent"]
+    agent_role: str = Field(
+        description="Must be exactly one of: Bull Agent, Bear Agent, Risk Agent."
+    )
     target_agent: str = Field(description="Which agent's argument is being addressed.")
     rebuttal_point: str = Field(
         description="Concise counter-argument grounded in the Evidence Ledger."
@@ -95,8 +99,12 @@ class JudgeVerdict(BaseModel):
     verdict_headline: str = Field(
         description="Clear headline such as '64% chance to outperform Nifty 50 over 4 weeks'."
     )
-    stance_label: Literal["Outperform Bias", "Neutral / Range-Bound", "Underperform Bias"]
-    confidence_level: Literal["Low", "Moderate", "High"]
+    stance_label: str = Field(
+        description="Must be exactly one of: Outperform Bias, Neutral / Range-Bound, Underperform Bias."
+    )
+    confidence_level: str = Field(
+        description="Must be exactly one of: Low, Moderate, High."
+    )
     deciding_factors: List[GroundedClaim] = Field(
         description="Top 3 to 4 evidence-backed reasons driving the probability forecast.",
     )

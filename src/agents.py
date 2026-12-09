@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import json
 import re
 import time
 from typing import Dict, List, Optional, Tuple, Type, TypeVar
@@ -91,6 +92,17 @@ def _create_client(api_key: str) -> genai.Client:
     return genai.Client(api_key=clean_key)
 
 
+def _parse_json_response(raw_text: Optional[str], schema: Type[TModel], model_name: str) -> TModel:
+    if not raw_text:
+        raise RuntimeError(f"Gemini model '{model_name}' returned an empty response.")
+    cleaned_json = raw_text.strip()
+    if cleaned_json.startswith("```"):
+        cleaned_json = re.sub(
+            r"^```(?:json)?\s*|\s*```$", "", cleaned_json, flags=re.DOTALL
+        ).strip()
+    return schema.model_validate_json(cleaned_json)
+
+
 def _generate_structured(
     client: genai.Client,
     model_name: str,
@@ -100,7 +112,7 @@ def _generate_structured(
     temperature: float = 0.2,
     retry_delay_seconds: float = DEFAULT_RETRY_DELAY_SECONDS,
 ) -> TModel:
-    """Call Gemini API with automatic 2-second retry and 2.5-flash <-> 2.0-flash fallback."""
+    """Call Gemini API with automatic 2-second retry, JSON-mode fallback, and 2.5-flash <-> 2.0-flash fallback."""
     candidate_models = build_model_fallback_chain(model_name)
     attempt_errors: List[str] = []
     last_exc: Optional[Exception] = None
@@ -122,13 +134,7 @@ def _generate_structured(
                 if getattr(response, "parsed", None) is not None:
                     return response.parsed  # type: ignore[return-value]
 
-                raw_text = getattr(response, "text", None)
-                if not raw_text:
-                    raise RuntimeError(f"Gemini model '{candidate}' returned an empty response.")
-                cleaned_json = raw_text.strip()
-                if cleaned_json.startswith("```"):
-                    cleaned_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned_json, flags=re.DOTALL).strip()
-                return schema.model_validate_json(cleaned_json)
+                return _parse_json_response(getattr(response, "text", None), schema, candidate)
             except Exception as exc:
                 last_exc = exc
                 err_desc = f"{candidate} (attempt {attempt}): {type(exc).__name__}: {exc}"
@@ -138,6 +144,34 @@ def _generate_structured(
                     raise RuntimeError(
                         f"Authentication error on {candidate}: {type(exc).__name__}: {exc}"
                     ) from exc
+
+                # If response_schema grammar fails (400 INVALID_ARGUMENT), try plain JSON mode once
+                err_upper = str(exc).upper()
+                if "INVALID_ARGUMENT" in err_upper or "SCHEMA" in err_upper:
+                    try:
+                        schema_json = json.dumps(schema.model_json_schema(), indent=2)
+                        json_prompt = (
+                            f"{prompt}\n\n"
+                            "Return ONLY valid JSON matching this exact JSON Schema:\n"
+                            f"{schema_json}"
+                        )
+                        fallback_resp = client.models.generate_content(
+                            model=candidate,
+                            contents=json_prompt,
+                            config=types.GenerateContentConfig(
+                                system_instruction=system_instruction,
+                                temperature=temperature,
+                                response_mime_type="application/json",
+                            ),
+                        )
+                        return _parse_json_response(
+                            getattr(fallback_resp, "text", None), schema, candidate
+                        )
+                    except Exception as json_exc:
+                        last_exc = json_exc
+                        attempt_errors.append(
+                            f"{candidate} (json-fallback): {type(json_exc).__name__}: {json_exc}"
+                        )
 
                 has_more_attempts = attempt < 2 or model_idx < len(candidate_models) - 1
                 if has_more_attempts and retry_delay_seconds > 0:
@@ -199,6 +233,13 @@ def run_guardrail_filter(
         temperature=0.0,
     )
 
+    status_upper = result.status.strip().upper()
+    if status_upper not in {"PASS", "FLAGGED_MANIPULATION", "REJECTED_PROMPT_INJECTION"}:
+        status_upper = "FLAGGED_MANIPULATION" if "MANIP" in status_upper else (
+            "REJECTED_PROMPT_INJECTION" if "INJECT" in status_upper else "PASS"
+        )
+    result.status = status_upper
+
     # Enforce deterministic defense-in-depth: if hard injection heuristics matched, never allow PASS.
     if injection_hits and result.status == "PASS":
         result.status = "REJECTED_PROMPT_INJECTION"
@@ -256,6 +297,7 @@ def _run_single_debate_agent(
         schema=AgentThesis,
         temperature=0.2,
     )
+    thesis.agent_role = role
     thesis.conviction_score = max(1, min(10, int(thesis.conviction_score)))
     return thesis
 
@@ -444,6 +486,12 @@ def run_judge_agent(
         schema=JudgeVerdict,
         temperature=0.15,
     )
-    verdict.outperform_probability_pct = max(5, min(95, int(verdict.outperform_probability_pct)))
+    prob = max(5, min(95, int(verdict.outperform_probability_pct)))
+    verdict.outperform_probability_pct = prob
+    verdict.stance_label = (
+        "Outperform Bias" if prob >= 58 else ("Underperform Bias" if prob <= 42 else "Neutral / Range-Bound")
+    )
+    conf_clean = verdict.confidence_level.strip().capitalize()
+    verdict.confidence_level = conf_clean if conf_clean in {"Low", "Moderate", "High"} else "Moderate"
     verdict.output_language = output_language
     return verdict

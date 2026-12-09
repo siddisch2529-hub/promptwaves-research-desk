@@ -78,7 +78,7 @@ def _render_exception_details(prefix: str, exc: Exception) -> None:
     """Display the exact underlying Python exception and traceback in the Streamlit UI."""
     tb_text = traceback.format_exc()
     st.error(
-        f"**{prefix}** — `{type(exc).__name__}: {exc}`\n\n"
+        f"**{prefix}: {exc}** (`{type(exc).__name__}`)\n\n"
         f"```python\n{tb_text.strip()}\n```"
     )
 
@@ -804,8 +804,8 @@ def main() -> None:
                     raw_news_text=trimmed_news,
                 )
             except Exception as exc:
-                status_box.update(label="Guardrail Agent error", state="error")
-                _render_exception_details("Gemini API error during Guardrail inspection", exc)
+                status_box.update(label=f"Guardrail Agent error: {exc}", state="error")
+                _render_exception_details("Guardrail Agent error", exc)
                 return
 
             if guardrail_result.status == "PASS":
@@ -843,8 +843,8 @@ def main() -> None:
                 ledger=active_ledger,
             )
         except Exception as exc:
-            status_box.update(label="Debate Agents error", state="error")
-            _render_exception_details("Debate Agents error during 3-Agent Debate", exc)
+            status_box.update(label=f"Debate Agents error: {exc}", state="error")
+            _render_exception_details("Debate Agents error", exc)
             return
 
         rebuttals: Optional[List[AgentRebuttal]] = None
@@ -876,8 +876,8 @@ def main() -> None:
                 output_language=output_language,
             )
         except Exception as exc:
-            status_box.update(label="Judge Agent error", state="error")
-            _render_exception_details("Gemini API error during Judge synthesis", exc)
+            status_box.update(label=f"Judge Agent error: {exc}", state="error")
+            _render_exception_details("Judge Agent error", exc)
             return
 
         status_box.update(label="Multi-Agent Research Complete", state="complete", expanded=False)
