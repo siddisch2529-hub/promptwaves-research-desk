@@ -63,14 +63,14 @@ DEFAULT_RETRY_DELAY_SECONDS = 2.0
 
 
 def build_model_fallback_chain(primary_model: str) -> List[str]:
-    """Return ordered candidate Gemini models with 2.5-flash <-> 2.0-flash fallback."""
-    clean = primary_model.strip() or "gemini-2.5-flash"
-    if clean == "gemini-2.5-flash":
-        candidates = ["gemini-2.5-flash", "gemini-2.0-flash"]
-    elif clean == "gemini-2.0-flash":
-        candidates = ["gemini-2.0-flash", "gemini-2.5-flash"]
+    """Return ordered candidate Gemini models with 3.5-flash-lite <-> 3.8-flash fallback."""
+    clean = primary_model.strip() or "gemini-3.5-flash-lite"
+    if clean == "gemini-3.5-flash-lite":
+        candidates = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+    elif clean == "gemini-3.8-flash":
+        candidates = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
     else:
-        candidates = [clean, "gemini-2.5-flash", "gemini-2.0-flash"]
+        candidates = [clean, "gemini-3.5-flash-lite", "gemini-3.8-flash"]
     return list(dict.fromkeys(candidates))
 
 
@@ -112,7 +112,7 @@ def _generate_structured(
     temperature: float = 0.2,
     retry_delay_seconds: float = DEFAULT_RETRY_DELAY_SECONDS,
 ) -> TModel:
-    """Call Gemini API with automatic 2-second retry, JSON-mode fallback, and 2.5-flash <-> 2.0-flash fallback."""
+    """Call Gemini API with automatic 2-second retry, JSON-mode fallback, and 3.5-flash-lite <-> 3.8-flash fallback."""
     candidate_models = build_model_fallback_chain(model_name)
     attempt_errors: List[str] = []
     last_exc: Optional[Exception] = None

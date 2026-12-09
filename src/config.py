@@ -3,11 +3,10 @@
 from typing import Dict, List
 
 APP_TITLE = "PromptWaves | Indian AI Equity Research Desk"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 AVAILABLE_GEMINI_MODELS: List[str] = [
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
-    "gemini-2.0-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
 ]
 
 BENCHMARK_TICKER = "^NSEI"

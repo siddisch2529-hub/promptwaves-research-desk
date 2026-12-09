@@ -646,7 +646,7 @@ def main() -> None:
         custom_model = st.text_input(
             "Optional Custom Model ID",
             value="",
-            placeholder="e.g. gemini-2.5-flash",
+            placeholder="e.g. gemini-3.5-flash-lite",
             help="Leave blank to use the dropdown selection above.",
         )
         active_model = custom_model.strip() or model_choice
